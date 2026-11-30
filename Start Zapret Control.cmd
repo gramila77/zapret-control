@@ -1,9 +1,6 @@
 @echo off
 setlocal
+set "ZAPRET_CONTROL_SCRIPT=%~dp0Zapret Control.ps1"
 set "shell=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-"%shell%" -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "%~dp0Zapret Control.ps1"
-if errorlevel 1 (
-    echo.
-    echo Windows could not start Zapret Control. See Readme.txt in this folder.
-    pause
-)
+"%shell%" -NoProfile -STA -Command "$ErrorActionPreference='Stop'; $p=$env:ZAPRET_CONTROL_SCRIPT; if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne 'A37A4A360A215C606AE63248667AC2661C0F3758E85586AACACEFCE0EB50B00D') { throw 'Launcher checksum mismatch. Extract the official release ZIP again.' }; Unblock-File -LiteralPath $p; & $p"
+if errorlevel 1 pause

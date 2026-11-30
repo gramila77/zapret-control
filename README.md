@@ -1,5 +1,7 @@
 # Zapret Control
 
+**[Скачать готовый ZIP для Windows с Flowseal внутри](https://github.com/gramila77/zapret-control/releases/latest/download/Zapret-Control-Windows.zip)**
+
 Windows-интерфейс для [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube). Автор интерфейса — **@gramila77**.
 
 Скачай `Zapret-Control-Windows.zip` со страницы релиза, распакуй и открой `Start Zapret Control.cmd`. После подтверждения UAC выбери BAT-профиль на главной.
