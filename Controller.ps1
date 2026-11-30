@@ -110,6 +110,11 @@ function Stop-Zapret {
 function Start-Zapret {
     if (Read-Worker) { throw 'Zapret уже работает. Сначала останови его.' }
     if (Get-Process -Name winws -ErrorAction SilentlyContinue) { throw 'Уже запущен winws.exe из другой папки. Сначала останови его в той сборке.' }
+    $protected = Get-ProtectedRoot $state.Root
+    if ($protected -ne $state.Root) {
+        Put-Root $protected $state.Selected
+        Write-Preferences
+    }
     $path = Get-ProfilePath $state.Selected
     $process = Start-Process -FilePath $cmd -ArgumentList (Get-BatchArgument $path) -WorkingDirectory $state.Root -WindowStyle Hidden -PassThru
     $state.Pending = @{ Deadline = [DateTime]::UtcNow.AddSeconds(14); Command = $process; Name = $state.Selected; Candidate = $null }
@@ -283,7 +288,7 @@ function Initialize-ActionHelp {
         GameMode = 'E7FC|Выбрать, какие протоколы обрабатывает игровой фильтр.'
         TcpPorts = 'E8A4|Указать TCP-порты и диапазоны через запятую.'
         UdpPorts = 'E8A4|Указать UDP-порты и диапазоны через запятую.'
-        CheckUpdates = 'E72C|Проверять наличие обновлений при запуске профиля.'
+        CheckUpdates = 'E72C|Проверять и скачивать стабильные релизы Flowseal, пока приложение открыто.'
         SaveFilters = 'E74E|Записать параметры фильтра и проверки обновлений.'
         ChooseRoot = 'E8DA|Указать другую папку со сборкой Zapret.'
         OpenRoot = 'E838|Открыть папку Zapret в Проводнике.'
@@ -471,9 +476,6 @@ function Invoke-ServiceAction([int]$Number) {
         return
     }
     if ($Number -notin (1..12)) { throw 'Неизвестная команда.' }
-    if ($Number -eq 1 -and (Get-ProtectedRoot $state.Root) -ne $state.Root) {
-        throw "Для установки службы выбери проверенную сборку в настройках: $versionStore"
-    }
     if ($Number -in @(1,2)) {
         $message = if ($Number -eq 1) { 'Установить службу Windows? После выбора профиля служба будет запускаться при загрузке ПК. Если включено задание автозапуска, сначала выключи его в настройках.' }
                    else { 'Удалить службы Zapret и WinDivert и остановить запущенный winws.exe?' }
@@ -577,7 +579,8 @@ function Choose-Root {
         if ($state.Root) { $picker.SelectedPath = $state.Root }
         if ($picker.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return }
         if (-not (Test-ZapretFolder $picker.SelectedPath)) { throw 'В выбранной папке должны быть service.bat и bin\winws.exe.' }
-        Put-Root ((Get-Item -LiteralPath $picker.SelectedPath).FullName.TrimEnd('\')) $preferred
+        $source = (Get-Item -LiteralPath $picker.SelectedPath).FullName.TrimEnd('\')
+        Put-Root (Get-ProtectedRoot $source) $preferred
         Write-Preferences
         Refresh-Worker
         Show-Feedback 'Папка Zapret выбрана.'

@@ -1,4 +1,10 @@
 ﻿param([string]$ZapretFolder, [string]$RenderFolder, [string]$VerifyFile)
+# Zapret Control by @gramila77
+$systemDirectory = [Environment]::SystemDirectory
+$env:Path = "$systemDirectory;$($env:SystemRoot);$systemDirectory\Wbem;$PSHOME"
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+$env:NoDefaultCurrentDirectoryInExePath = $null
+$env:NO_UPDATE_CHECK = '1'
 $mainMarkup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -451,6 +457,9 @@ function Get-ProtectedRoot([string]$Source) {
         Assert-PlainPath $Source
         return $Source
     }
+    if (-not (Test-ZapretFolder $Source) -or [IO.File]::ReadAllText((Join-Path $Source 'service.bat')) -notmatch '(?m)^set "LOCAL_VERSION=1\.10\.4"\r?$') {
+        throw 'Выбери проверенную сборку из Program Files или скачай актуальную версию через GitHub.'
+    }
     $dest = Join-Path $versionStore 'zapret-discord-youtube-1.10.4'
     Assert-PlainPath $dest
     if (Test-ZapretFolder $dest) { return $dest }
@@ -522,32 +531,38 @@ function Start-ServiceOperation([int]$Number) {
         7='Активные фейки'; 8='Обновить список IPSet'; 11='Диагностика'; 12='Тестирование профилей'
     }
     Open-Operation $labels[$Number] 'Ход операции и запросы исходного инструмента отображаются здесь.'
+    $root = Get-ProtectedRoot $state.Root
+    if ($root -ne $state.Root -and $Number -in @(1,5,7,8)) {
+        if (Get-Process -Name winws -ErrorAction SilentlyContinue) { throw 'Останови Zapret на главной, чтобы перейти на проверенную сборку.' }
+        Put-Root $root $state.Selected
+        Write-Preferences
+    }
     $interactive = $Number -in @(1,7,11,12)
     $psi = [Diagnostics.ProcessStartInfo]::new()
     if ($Number -eq 12) {
         if (Get-Process -Name winws -ErrorAction SilentlyContinue) { throw 'Перед тестированием выключи работающий Zapret на главной.' }
-        $original = Join-Path $state.Root 'utils\test zapret.ps1'
+        $original = Join-Path $root 'utils\test zapret.ps1'
         $content = [IO.File]::ReadAllText($original).Replace('-WindowStyle Minimized','-WindowStyle Hidden')
         $operation.Temp = Join-Path (Split-Path $original -Parent) ('zapret-control-test-' + [Guid]::NewGuid().ToString('N') + '.ps1')
         [IO.File]::WriteAllText($operation.Temp,$content,[Text.UTF8Encoding]::new($true))
         $psi.FileName = Join-Path $PSHOME 'powershell.exe'
         $psi.Arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}"' -f $operation.Temp
     } else {
-        $source = [IO.File]::ReadAllText((Join-Path $state.Root 'service.bat'))
+        $source = [IO.File]::ReadAllText((Join-Path $root 'service.bat'))
         $prompt = '(?im)^\s*set /p "?menu_choice=[^\r\n]*'
         if ($source -notmatch $prompt -or $source -notmatch ('(?im)^\s*if "%menu_choice%"=="{0}" goto ' -f $Number)) {
             throw 'Формат service.bat в этой сборке отличается. Команда требует адаптации.'
         }
         $body = $source -replace $prompt,'set "menu_choice=%~2"' -replace '(?i)goto menu\b','exit /b'
         $body = $body -replace '(?im)^(\s*)(pause|cls)(?=\s*$)','$1rem $2'
-        $operation.Temp = Join-Path $state.Root ('service-control-' + [Guid]::NewGuid().ToString('N') + '.bat')
+        $operation.Temp = Join-Path $root ('service-control-' + [Guid]::NewGuid().ToString('N') + '.bat')
         Write-LocalFile $operation.Temp $body
         $psi.FileName = $cmd
         $psi.Arguments = '/d /c ""{0}" admin {1}"' -f $operation.Temp,$Number
         $psi.StandardOutputEncoding = [Text.Encoding]::GetEncoding(437)
         $psi.StandardErrorEncoding = $psi.StandardOutputEncoding
     }
-    $psi.WorkingDirectory = $state.Root
+    $psi.WorkingDirectory = $root
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -665,6 +680,8 @@ function Check-Release([bool]$Automatic = $false) {
 
 function Update-AutomaticProfiles {
     if ($operation.Process -or $operation.Job -or $state.Pending -or -not $state.Root) { return }
+    $updatesEnabled = Test-Path -LiteralPath (Join-Path $state.Root 'utils\check_updates.enabled')
+    if (-not $updatesEnabled) { $operation.PendingRoot = $null; $operation.NextCheck = $null; return }
     if ($operation.PendingRoot) {
         if ($state.Worker -or $state.OtherWorker) {
             if ($state.Boot.Enabled -and -not $state.Boot.Conflict -and $state.Boot.Folder -ne $operation.PendingRoot -and
@@ -696,7 +713,7 @@ function Update-AutomaticProfiles {
     }
     if ($state.Page -ne 0 -or ($operation.NextCheck -and [DateTime]::UtcNow -lt $operation.NextCheck)) { return }
     $operation.NextCheck = [DateTime]::UtcNow.AddHours(6)
-    if (Test-Path -LiteralPath (Join-Path $state.Root 'utils\check_updates.enabled')) { Check-Release $true }
+    Check-Release $true
 }
 
 function Download-Release {
@@ -928,6 +945,11 @@ function Stop-Zapret {
 function Start-Zapret {
     if (Read-Worker) { throw 'Zapret уже работает. Сначала останови его.' }
     if (Get-Process -Name winws -ErrorAction SilentlyContinue) { throw 'Уже запущен winws.exe из другой папки. Сначала останови его в той сборке.' }
+    $protected = Get-ProtectedRoot $state.Root
+    if ($protected -ne $state.Root) {
+        Put-Root $protected $state.Selected
+        Write-Preferences
+    }
     $path = Get-ProfilePath $state.Selected
     $process = Start-Process -FilePath $cmd -ArgumentList (Get-BatchArgument $path) -WorkingDirectory $state.Root -WindowStyle Hidden -PassThru
     $state.Pending = @{ Deadline = [DateTime]::UtcNow.AddSeconds(14); Command = $process; Name = $state.Selected; Candidate = $null }
@@ -1101,7 +1123,7 @@ function Initialize-ActionHelp {
         GameMode = 'E7FC|Выбрать, какие протоколы обрабатывает игровой фильтр.'
         TcpPorts = 'E8A4|Указать TCP-порты и диапазоны через запятую.'
         UdpPorts = 'E8A4|Указать UDP-порты и диапазоны через запятую.'
-        CheckUpdates = 'E72C|Проверять наличие обновлений при запуске профиля.'
+        CheckUpdates = 'E72C|Проверять и скачивать стабильные релизы Flowseal, пока приложение открыто.'
         SaveFilters = 'E74E|Записать параметры фильтра и проверки обновлений.'
         ChooseRoot = 'E8DA|Указать другую папку со сборкой Zapret.'
         OpenRoot = 'E838|Открыть папку Zapret в Проводнике.'
@@ -1289,9 +1311,6 @@ function Invoke-ServiceAction([int]$Number) {
         return
     }
     if ($Number -notin (1..12)) { throw 'Неизвестная команда.' }
-    if ($Number -eq 1 -and (Get-ProtectedRoot $state.Root) -ne $state.Root) {
-        throw "Для установки службы выбери проверенную сборку в настройках: $versionStore"
-    }
     if ($Number -in @(1,2)) {
         $message = if ($Number -eq 1) { 'Установить службу Windows? После выбора профиля служба будет запускаться при загрузке ПК. Если включено задание автозапуска, сначала выключи его в настройках.' }
                    else { 'Удалить службы Zapret и WinDivert и остановить запущенный winws.exe?' }
@@ -1395,7 +1414,8 @@ function Choose-Root {
         if ($state.Root) { $picker.SelectedPath = $state.Root }
         if ($picker.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return }
         if (-not (Test-ZapretFolder $picker.SelectedPath)) { throw 'В выбранной папке должны быть service.bat и bin\winws.exe.' }
-        Put-Root ((Get-Item -LiteralPath $picker.SelectedPath).FullName.TrimEnd('\')) $preferred
+        $source = (Get-Item -LiteralPath $picker.SelectedPath).FullName.TrimEnd('\')
+        Put-Root (Get-ProtectedRoot $source) $preferred
         Write-Preferences
         Refresh-Worker
         Show-Feedback 'Папка Zapret выбрана.'
