@@ -1,3 +1,4 @@
+# Zapret Control packaging by @gramila77.
 $ErrorActionPreference = 'Stop'
 $controller = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Controller.ps1') -Encoding UTF8 -Raw
 $xaml = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Main.xaml') -Encoding UTF8 -Raw

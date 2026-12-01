@@ -201,6 +201,7 @@ function Start-OperationJob([scriptblock]$Work,[object[]]$Arguments,[scriptblock
     catch { $runner.Dispose(); throw }
 }
 
+# Release update integration by @gramila77.
 function Check-Release([bool]$Automatic = $false) {
     if (-not $Automatic) { Open-Operation 'Обновления Zapret' 'Стабильные релизы официального репозитория Flowseal.' }
     $operation.Automatic = $Automatic

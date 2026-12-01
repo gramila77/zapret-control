@@ -153,6 +153,7 @@ function Read-Boot($Task) {
     return $result
 }
 
+# Windows autostart integration by @gramila77.
 function Save-Boot([bool]$Enabled, [string]$Name, [string]$Root = $state.Root) {
     $task = Get-BootTask
     $original = Read-Boot $task
